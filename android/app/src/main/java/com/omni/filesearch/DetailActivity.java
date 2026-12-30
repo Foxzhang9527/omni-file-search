@@ -4,6 +4,7 @@ import android.app.AlertDialog;
 import android.graphics.Bitmap;
 import android.graphics.Typeface;
 import android.media.MediaMetadataRetriever;
+import android.media.MediaPlayer;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -13,6 +14,9 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.MediaController;
+import android.widget.SeekBar;
+import android.widget.VideoView;
 import android.widget.ScrollView;
 import android.widget.Space;
 import android.widget.TextView;
@@ -37,6 +41,12 @@ public class DetailActivity extends AppCompatActivity {
     private FileItem item;
     private LinearLayout previewBox;
     private TextView pathView;
+    private VideoView videoView;
+    private MediaPlayer player;
+    private SeekBar audioBar;
+    private TextView audioTime;
+    private Button audioToggle;
+    private int audioTotal;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -159,18 +169,20 @@ public class DetailActivity extends AppCompatActivity {
 
     private void loadPreview() {
         final int type = item.type;
+        if (type == FileType.VIDEO) {
+            ui.post(this::previewVideoInline);
+            return;
+        }
+        if (type == FileType.AUDIO) {
+            ui.post(this::previewAudioInline);
+            return;
+        }
         new Thread(() -> {
             View v = null;
             try {
                 switch (type) {
                     case FileType.IMAGE:
                         v = previewImage();
-                        break;
-                    case FileType.VIDEO:
-                        v = previewVideo();
-                        break;
-                    case FileType.AUDIO:
-                        v = simpleNote("音频文件，点下方「用其他应用打开」即可播放。");
                         break;
                     case FileType.TXT:
                         v = previewText();
@@ -219,39 +231,126 @@ public class DetailActivity extends AppCompatActivity {
         return wrap;
     }
 
-    private View previewVideo() {
+    /** 视频：应用内直接播放（系统解码器），下方补分辨率与时长 */
+    private void previewVideoInline() {
         LinearLayout wrap = Ui.column(this);
-        MediaMetadataRetriever r = new MediaMetadataRetriever();
+        videoView = new VideoView(this);
+        videoView.setBackgroundColor(0xFF000000);
+        videoView.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 210)));
+        MediaController mc = new MediaController(this);
+        videoView.setMediaController(mc);
+        mc.setAnchorView(videoView);
+        wrap.addView(videoView);
+        final TextView note = Ui.text(this, "正在加载视频…", 11, Ui.TEXT2);
+        note.setPadding(0, Ui.dp(this, 6), 0, 0);
+        wrap.addView(note);
+        wrap.addView(Ui.text(this, "点画面上的控件可暂停、拖动进度、全屏；若系统无该格式解码器，请用下方「用其他应用打开」。", 10.5f, Ui.TEXT2));
+        videoView.setOnPreparedListener(mp -> {
+            int w = mp.getVideoWidth(), h = mp.getVideoHeight();
+            String res = (w > 0 && h > 0) ? w + " × " + h + " · " : "";
+            note.setText("内嵌播放中 · " + res + "时长 " + fmt(mp.getDuration()));
+            videoView.start();
+        });
+        videoView.setOnErrorListener((mp, what, extra) -> {
+            videoView.setVisibility(View.GONE);
+            note.setText("系统播放器无法解码该格式（如 RMVB、部分 MKV），请用下方「用其他应用打开」。");
+            return true;
+        });
+        videoView.setVideoPath(item.path);
+        previewBox.removeAllViews();
+        previewBox.addView(wrap);
+    }
+
+    /** 音频：应用内直接播放，带进度条与播放/暂停 */
+    private void previewAudioInline() {
+        LinearLayout wrap = Ui.column(this);
+        audioTime = Ui.text(this, "00:00 / --:--", 11.5f, Ui.TEXT2);
+        wrap.addView(audioTime);
+        audioBar = new SeekBar(this);
+        audioBar.setMax(1000);
+        audioBar.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 2));
+        wrap.addView(audioBar);
+        audioToggle = Ui.button(this, "⏸ 暂停", true);
+        wrap.addView(audioToggle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        wrap.addView(Ui.text(this, "支持 mp3 / m4a / aac / wav / ogg / flac 等系统可解码格式。", 10.5f, Ui.TEXT2));
+
+        player = new MediaPlayer();
         try {
-            r.setDataSource(item.path);
-            Bitmap frame = r.getFrameAtTime(0);
-            String dur = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
-            String w = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH);
-            String h = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT);
-            if (frame != null) {
-                ImageView iv = new ImageView(this);
-                iv.setImageBitmap(frame);
-                iv.setAdjustViewBounds(true);
-                iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                iv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 260)));
-                wrap.addView(iv);
-            }
-            StringBuilder sb = new StringBuilder();
-            if (w != null && h != null) sb.append(w).append(" × ").append(h).append("  ·  ");
-            if (dur != null) {
-                long s = Long.parseLong(dur) / 1000;
-                sb.append(String.format(Locale.US, "时长 %d:%02d", s / 60, s % 60));
-            }
-            wrap.addView(Ui.text(this, sb.length() == 0 ? "视频首帧" : sb.toString(), 11, Ui.TEXT2));
+            player.setDataSource(item.path);
+            player.setOnPreparedListener(mp -> {
+                audioTotal = mp.getDuration();
+                audioBar.setMax(audioTotal > 0 ? audioTotal : 1);
+                audioTime.setText("00:00 / " + fmt(audioTotal));
+                mp.start();
+                tickAudio();
+            });
+            player.setOnCompletionListener(mp -> {
+                audioToggle.setText("▶ 播放");
+                audioBar.setProgress(0);
+                audioTime.setText("00:00 / " + fmt(audioTotal));
+            });
+            player.setOnErrorListener((mp, what, extra) -> {
+                audioTime.setText("当前格式无法播放，请用下方「用其他应用打开」。");
+                return true;
+            });
+            player.prepareAsync();
         } catch (Throwable t) {
-            wrap.addView(Ui.text(this, "无法读取视频首帧（格式可能不受系统支持）", 11, Ui.TEXT2));
-        } finally {
+            audioTime.setText("无法加载音频：" + t.getMessage());
+        }
+        audioToggle.setOnClickListener(v -> {
+            if (player == null) return;
             try {
-                r.release();
+                if (player.isPlaying()) {
+                    player.pause();
+                    audioToggle.setText("▶ 播放");
+                } else {
+                    player.start();
+                    audioToggle.setText("⏸ 暂停");
+                    tickAudio();
+                }
             } catch (Throwable ignored) {
             }
-        }
-        return wrap;
+        });
+        audioBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar sb, int p, boolean fromUser) {
+                if (fromUser && player != null) {
+                    try {
+                        player.seekTo(p);
+                        audioTime.setText(fmt(p) + " / " + fmt(audioTotal));
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+
+            public void onStartTrackingTouch(SeekBar sb) {
+            }
+
+            public void onStopTrackingTouch(SeekBar sb) {
+            }
+        });
+        previewBox.removeAllViews();
+        previewBox.addView(wrap);
+    }
+
+    private void tickAudio() {
+        ui.postDelayed(() -> {
+            if (player == null || audioBar == null) return;
+            try {
+                if (player.isPlaying()) {
+                    int p = player.getCurrentPosition();
+                    audioBar.setProgress(p);
+                    audioTime.setText(fmt(p) + " / " + fmt(audioTotal));
+                }
+            } catch (Throwable ignored) {
+            }
+            if (player != null) tickAudio();
+        }, 400);
+    }
+
+    private static String fmt(int ms) {
+        if (ms < 0) ms = 0;
+        int s = ms / 1000;
+        return String.format(Locale.US, "%d:%02d", s / 60, s % 60);
     }
 
     private View previewText() {
@@ -356,6 +455,39 @@ public class DetailActivity extends AppCompatActivity {
         TextView t = Ui.text(this, s, 12, Ui.TEXT2);
         t.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
         return t;
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        try {
+            if (videoView != null && videoView.isPlaying()) videoView.pause();
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (player != null && player.isPlaying()) {
+                player.pause();
+                if (audioToggle != null) audioToggle.setText("▶ 播放");
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        ui.removeCallbacksAndMessages(null);
+        try {
+            if (videoView != null) videoView.stopPlayback();
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (player != null) {
+                player.release();
+                player = null;
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     // ---------------- 删除 ----------------
