@@ -10,6 +10,13 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.VisualBasic.FileIO;
 
+[assembly: System.Reflection.AssemblyTitle("全盘检索")]
+[assembly: System.Reflection.AssemblyDescription("全盘检索 · 手机 / 电脑文件搜索与清理（Windows 版）")]
+[assembly: System.Reflection.AssemblyProduct("全盘检索")]
+[assembly: System.Reflection.AssemblyCompany("OmniSearch")]
+[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.2.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.2")]
 namespace OmniSearch
 {
     public class Item

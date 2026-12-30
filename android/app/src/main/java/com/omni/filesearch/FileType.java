@@ -91,7 +91,8 @@ public class FileType {
     }
 
     public static boolean isText(String ext) {
-        return "txt text log md nfo json xml csv ini cfg yaml yml js ts py java kt c cpp h css sh bat sql properties gradle srt ass html htm readme tex".contains(ext) && ext.length() > 0;
+        if (ext == null || ext.length() == 0) return false;
+        return (" txt text log md nfo readme json xml csv ini cfg yaml yml js ts py java kt c cpp h css sh bat sql properties gradle srt ass html htm tex ").contains(" " + ext + " ");
     }
 
     public static String size(long bytes) {

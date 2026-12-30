@@ -12,10 +12,10 @@ android/            Android 端完整 Gradle 工程（Java，只依赖 appcompat
   app/src/main/java/com/omni/filesearch/   源码
   app/src/main/res/                        资源、图标
 release/            成品安装包
-  全盘检索-1.1.apk                         Android 1.1（已签名，可直接安装）
+  全盘检索-1.2.apk                         Android 1.2（已签名，可直接安装）
 windows/            Windows 端源码与成品
   Main.cs                                  C# / WinForms 单文件源码
-  全盘检索.exe                              单文件程序（≈47 KB，无需安装）
+  全盘检索.exe                              单文件程序（≈48 KB，无需安装；属性里可看文件版本 1.2.0.0）
   使用说明.txt
 docs/               两端使用说明
 ```
@@ -67,8 +67,18 @@ C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe ^
 
 ## 版本记录
 
+- **v1.2** 修复文本预览的类型误判：`.doc / .docx / .xls / .xlsx` 等二进制文档曾被当成「文本」读，预览显示乱码
+  （Android 端是扩展名子串匹配的毛病，改为按空格分隔的整词匹配；Windows 端同源判断一并收紧）。
+  Windows 版补上文件版本信息（属性里可看 1.2.0.0）。
 - **v1.1** Android / Windows 同步：类型筛选新增独立的「TXT文本」类；Windows 版修正 `.txt` 预览只显示信息不显示正文的问题。
 - **v1.0** 首版：双端全盘检索 + 预览 + 回收站 / 永久删除。
+
+## 自测记录（v1.2）
+
+Windows 端实跑：造 11 个文件（png/mp4/mp3/txt/pdf/doc/zip/exe/apk/未知扩展名）后按类型逐项筛选，
+命中数与类型列均正确（`.doc` 归「文档」且预览显示文档信息而非乱码、「TXT文本」只出 txt）；
+「移到回收站」→ 文件进系统回收站可还原，「永久删除」→ 文件消失，列表即时刷新、状态栏显示「已删除 N 个」。
+Android 端为编译 + aapt2/apksigner 静态校验通过（云主机无 KVM，未跑真机）。
 
 ## 安全边界
 
